@@ -67,10 +67,14 @@ Both are gated on Hugging Face and both need you to accept their licence with yo
 Then log in once, `huggingface-cli login`, or set `HF_TOKEN` in the environment. Set `HF_HOME`
 to point at a big disk if you want the weights cached somewhere other than `~/.cache`.
 
-CONCH is installed from its repository, not from PyPI:
+Python 3.10 to 3.12. One command installs everything, CONCH and MUSK from their repositories at
+fixed commits:
 
+    python -m venv venv && . venv/bin/activate
     pip install -r requirements.txt
-    pip install git+https://github.com/mahmoodlab/CONCH.git
+
+Every version in `requirements.txt` is pinned, see II.5 for why. `requirements-lock.txt` lists
+every package of the install we tested, dependencies included, for an identical environment.
 
 ## 3. A worked run, start to finish
 
@@ -385,9 +389,7 @@ GB, are cached in `HF_HOME`; after the first run `HF_HUB_OFFLINE=1` works.
 Licences: UNI2-h, CONCH and MUSK are released for non-commercial academic use (CC-BY-NC-ND 4.0).
 Whoever runs this pipeline accepts those terms on the model pages.
 
-    pip install -r requirements.txt
-    pip install git+https://github.com/mahmoodlab/CONCH.git
-    pip install git+https://github.com/lilab-stanford/MUSK.git
+    pip install -r requirements.txt     # section 2; brings CONCH, KEEP's and MUSK's dependencies
 
 ## II.2 The prompts: describe your tissue
 
@@ -500,6 +502,19 @@ change their label with no error or warning. `mean_common.conch_texts` checks wh
 version does and restores the trained tokens, so the labels are the same under both (checked:
 110 of 110 prompts give identical token ids). Steps 3 and m3 both use it. If you call CONCH from
 your own code, do the same.
+
+### Why every version is pinned
+
+That trap is the reason `requirements.txt` fixes every version. The pinned set was installed from
+scratch into an empty environment and compared with the versions our labels were made with
+(transformers 4.36 for CONCH, 4.49 for KEEP and MUSK): all three tokenizers give identical token
+ids for all 110 prompts, and the labels of two test slides (2036 tiles) are identical for every
+tile and every model, probabilities included. If you change a version, rerun step m3 on a few
+slides of a finished project into a new experiment and compare the labels before trusting it.
+
+A pip install of MUSK from its repository leaves out MUSK's tokenizer file (only an editable
+install has it). Step m3 then fetches that file once from the pinned MUSK commit and checks its
+hash, so this needs no action from you.
 
 Measured costs, one 40x slide of 2302 tissue tiles: step 1 4.5 min on one core, step m2 about
 2 min on an RTX 2060 SUPER, step m3 under 2 min for all three models on an RTX 4090. Step m4 over
