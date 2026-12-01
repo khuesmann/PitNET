@@ -1,14 +1,54 @@
-# Attention heatmaps on your own slides
+# PitNET grading from H&E slides
+
+Code for predicting the proliferation class (Trouillas grade b against a) of pituitary
+neuroendocrine tumors from routine H&E whole-slide images, built on frozen foundation models.
+Nothing large is trained. You bring slides and a label sheet, and you train and evaluate on your
+own cohort. No trained model is shipped.
+
+## Which part do you need?
+
+**Part II, the mean-embedding model, is the one to use for prediction.** Every tissue tile is
+classified zero-shot by three pathology foundation models (CONCH v1, KEEP and MUSK), each comparing
+the tile with text descriptions of the tissue classes, and a majority vote decides: a tile counts as
+tumor when at least two of the three call it so. A slide becomes the mean UNI2 embedding of its
+tumor tiles (all tiles if fewer than 64 are tumor), and a logistic regression (one neuron, 1537
+parameters) turns that into a probability. None of the four foundation models is trained or
+fine-tuned. Step m6 explains individual tiles with Grad-CAM.
+
+**Part I, the attention model,** trains a gated-attention head over all tiles and draws heatmaps of
+how each tile pushes the decision. We used it to understand where on the slide the information
+sits, and its findings set the design of Part II: the decision is spread over the whole slide, a
+single tile carries little, and the information sits in the tumor tiles.
+
+On our cohort (174 patients, 50 grade b, five-fold cross-validation, 15 repetitions):
+
+| model | held-out AUC |
+|---|---|
+| Part I, attention head on all tiles | 0.70 |
+| Part II classifier on the mean of all tiles | 0.75 |
+| same, mean of as many randomly drawn tiles as the slide has tumor tiles | 0.76 |
+| Part II, mean of the tumor tiles (the model) | 0.80 (0.78 on 15 further splits not used to choose it) |
+
+The step from 0.75 to 0.80 comes from choosing the tumor tiles, not from averaging fewer tiles,
+and other linear classifiers on the same input (linear SVM, ridge) give the same result.
+Invasion (grade 2 against 1) was not predictable with either model (AUC 0.53 to 0.57).
+These numbers come from our published features. Run from the raw slides with the code in this
+repository, which keeps every tissue tile, Part II gives 0.776 on the same 174 patients (section
+II.5).
+
+The project layout and step 1 (tiling) are shared by both parts and described in Part I.
+
+---
+
+# Part I. The attention model and its heatmaps
 
 Seven scripts that take whole-slide H&E images and a spreadsheet of labels and produce, in order:
 tiles, frozen UNI2 features, CONCH tissue labels, a cross-validated attention head, the two
 per-tile numbers the heatmaps are drawn from, the table of values the reports quote, and the
 heatmaps themselves.
 
-Nothing in the pipeline is trained except the attention head, which has about 0.5 M parameters.
+Nothing in Part I is trained except the attention head, which has about 0.5 M parameters.
 The two large models are used frozen and are never fine-tuned.
-
----
 
 ## 1. What you have to provide
 
@@ -364,8 +404,8 @@ A second, simpler model that classified our cohort better than the attention hea
    pixel (all tiles if fewer than 64 are tumor)
 4. a logistic regression with an L2 penalty turns that vector into a probability
 
-No model is shipped. You train on your own labelled slides (step m4) and then score new ones
-(step m5), which writes one plain-text report per slide.
+No model is shipped. You train on your own labelled slides (step m4), score new ones (step m5),
+which writes one plain-text report per slide, and explain single tiles with Grad-CAM (step m6).
 
 ## II.1 What you need
 
@@ -441,6 +481,7 @@ says needs better descriptions.
 | `mean3_label.py` | the three zero-shot labels per tile, and the example pages | `tiles/`, `prompts.csv` | `work/zeroshot/<model>/<patient>.npz`, `results/label_check/` |
 | `mean4_train.py` | 15 × five-fold held-out AUC, then the final model on all patients | `work/`, `labels/` | `work/mean_model/model.pkl`, `results/mean_training_report.txt`, `results/mean_cohort.csv` |
 | `mean5_predict.py` | scores the slides of another experiment with that model | `work/`, `model.pkl` | `results/<slide>.txt`, `results/mean_predictions.csv` |
+| `mean6_gradcam.py` | per-tile shares of the decision, Grad-CAM for the strongest tiles, optional deletion test | `work/`, `wsi/`, `model.pkl` | `results/gradcam/<patient>.png`, `<patient>_shares.csv`, `gradcam_tiles.csv` |
 
 Slides scanned at another resolution are cut into squares of the same physical size (64 µm) and
 scaled, so every step sees the magnification the model was built at. A resolution within 5 % of
@@ -481,6 +522,36 @@ the prompts that made the labels. If `labels/new_cases.csv` exists, the AUC on t
 written to `mean_external_auc.txt`. That number tells whether the model carries over to slides
 from elsewhere.
 
+**Explain the decision.** Because the model is linear on the mean embedding, a slide's score
+splits exactly into one share per averaged tile,
+
+    score = b + mean over the averaged tiles of t_i,    t_i = v . (x_i - mu),    v = coef / scale
+
+with `x_i` the tile's UNI2 embedding and `mu`, `scale`, `coef`, `b` taken from the saved model.
+A positive share pushes toward the positive class. Step m6 writes every share to
+`<patient>_shares.csv`, so where on a slide the decision comes from needs no gradient method.
+
+For the tiles with the largest shares in each direction it goes one level deeper. UNI2 and the
+logistic regression form one chain from the pixels to `t_i`, so Grad-CAM follows the gradient of
+the share back to UNI2's last block, whose 16 x 16 patch tokens cover the 224 px window. The window
+is re-cut from the slide as in step m2, and the dashed square in the figure marks the tile itself.
+
+    ./run_mean.sh explain myproject new_cases proliferation
+    python pipeline/mean6_gradcam.py --root myproject -e new_cases --trained-on proliferation \
+           --patients n71722,n384019 --top 3 --check
+
+`--check` covers the top tenth of the patches by the map, and a random tenth, with the window's
+mean colour and recomputes the share. On our cohort covering the top tenth lowered a tile's share
+about twice as much as a random tenth (median 0.71 against 0.43, larger in 47 of 56 tiles), so the
+maps carry information. They should still be read with care. The top tenth carried only about a
+sixth of a tile's share, the maps rest as much on the surroundings as on the tile, and one tile is
+a small part of a decision that averages a median of 477 tiles. Covering the top patches in 40
+randomly drawn averaged tiles per slide, which estimates the effect of covering them in every tile,
+lowered the cohort AUC only slightly (top quarter 0.74 against 0.78, random quarter 0.77, the
+difference to random not significant), which fits a decision spread over the whole slide. The maps show what the model responds to, and what the highlighted tissue is
+remains for a pathologist to say. Patients of the training experiment were seen by the final model,
+so their maps explain that model and are not held-out results.
+
 ## II.5 Checked against our own results
 
 * **Training** (step m4) on our stored per-tile data reproduces the published numbers exactly:
@@ -492,6 +563,15 @@ from elsewhere.
   slide vectors have a cosine of 0.9998.
 * **Embeddings** at 0.50 µm/px: cosine 1.0000 with the stored ones, tile by tile.
 * **Labels**: CONCH 99.6–99.9 %, KEEP and MUSK 100 % the same class as the stored labels.
+* **The whole pipeline from the raw slides**, all 174 patients (step 1, m2, m3, m4 with this code,
+  about 20 h on one RTX 4090 node): AUC 0.776 (sd 0.021, range 0.727-0.804) over the 15
+  repetitions, against 0.798 for our published pipeline. The difference is within one standard
+  deviation of the spread over repetitions. Step 1 keeps every tissue tile (median 7139 per slide),
+  where our published features used at most 2000 per slide, so the two runs average different tiles.
+* **Grad-CAM** (step m6) on the model and files of that full run: the score rebuilt from the
+  per-tile shares equals the score of step m5 to four decimals (n71722, +1.9552), the shares of the
+  re-cut windows match the stored embeddings to about 0.005, and covering the top tenth of the
+  patches lowered the share more than a random tenth in 6 of 6 tiles (median 0.94 against 0.30).
 
 ### A trap in CONCH with current transformers
 
@@ -530,6 +610,9 @@ Measured costs, one 40x slide of 2302 tissue tiles: step 1 4.5 min on one core, 
 | `--repeats` | m4 | 15 | repetitions of the five-fold split |
 | `--mpp` | 1, m2 | from the slide | resolution, when the metadata lacks or misstates it |
 | `--all-slides` | 1 | off | tile slides that have no row in the label sheet |
+| `--patients` | m6 | all | comma-separated patient keys to explain |
+| `--top` | m6 | 3 | tiles explained per direction and patient |
+| `--check` | m6 | off | deletion test, top tenth against a random tenth of the patches |
 
 The tumor rule, the labellers and the prompts are stored in the model, and step m5 uses those, so a
 new slide is always summarised the way the training slides were.
@@ -538,3 +621,9 @@ new slide is always summarised the way the training slides were.
 
 * Chen et al. (2024), UNI · Lu et al. (2024), CONCH · Zhou et al. (2024), KEEP · Xiang et al.
   (2025), MUSK
+* Selvaraju et al. (2017), Grad-CAM
+
+## License
+
+The code is released under the MIT License, see `LICENSE`. The foundation models it downloads
+(UNI2-h, CONCH, KEEP, MUSK) come with their own terms, which you accept on their Hugging Face pages.

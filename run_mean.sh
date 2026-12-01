@@ -3,15 +3,21 @@
 #
 #     ./run_mean.sh train   /path/to/project TRAINING_EXPERIMENT
 #     ./run_mean.sh predict /path/to/project NEW_EXPERIMENT TRAINING_EXPERIMENT
+#     ./run_mean.sh explain /path/to/project EXPERIMENT TRAINING_EXPERIMENT   (Grad-CAM, after train/predict)
 #
 # Needs a Hugging Face token with access to UNI2-h, CONCH, KEEP and MUSK, in HF_TOKEN.
 # Every step is resumable, so re-running after a crash continues where it stopped.
 # WORKERS (default 4) sets the slides tiled in parallel and the loader processes of m2 and m3.
 set -euo pipefail
-MODE=${1:?usage: ./run_mean.sh train|predict PROJECT EXPERIMENT [TRAINING_EXPERIMENT]}
+MODE=${1:?usage: ./run_mean.sh train|predict|explain PROJECT EXPERIMENT [TRAINING_EXPERIMENT]}
 ROOT=${2:?project folder}; EXP=${3:?experiment}
 HERE=$(cd "$(dirname "$0")" && pwd); PY=${PYTHON:-python3}; W=${WORKERS:-4}
 EXTRA=""; [ "$MODE" = predict ] && EXTRA="--all-slides"
+if [ "$MODE" = explain ]; then
+  TR=${4:?the training experiment whose model to explain}
+  echo "=== step m6, Grad-CAM";    "$PY" "$HERE/pipeline/mean6_gradcam.py" --root "$ROOT" -e "$EXP" --trained-on "$TR" --check
+  echo "done: $ROOT/results/$EXP/gradcam/"; exit 0
+fi
 
 echo "=== step 1, tiles";          "$PY" "$HERE/pipeline/step1_tile.py"   --root "$ROOT" -e "$EXP" --workers "$W" $EXTRA
 echo "=== step m2, UNI2 0.50 um";  "$PY" "$HERE/pipeline/mean2_embed.py"  --root "$ROOT" -e "$EXP" --workers "$W"
