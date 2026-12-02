@@ -545,10 +545,11 @@ mean colour and recomputes the share. On our cohort covering the top tenth lower
 about twice as much as a random tenth (median 0.71 against 0.43, larger in 47 of 56 tiles), so the
 maps carry information. They should still be read with care. The top tenth carried only about a
 sixth of a tile's share, the maps rest as much on the surroundings as on the tile, and one tile is
-a small part of a decision that averages a median of 477 tiles. Covering the top patches in 40
-randomly drawn averaged tiles per slide, which estimates the effect of covering them in every tile,
-lowered the cohort AUC only slightly (top quarter 0.74 against 0.78, random quarter 0.77, the
-difference to random not significant), which fits a decision spread over the whole slide. The maps show what the model responds to, and what the highlighted tissue is
+a small part of a decision that averages a median of 477 tiles. Covering the top quarter of the
+patches in every averaged tile of every patient (109703 tiles) lowered the cohort AUC from 0.78 to
+0.71, against 0.76 for a random quarter, a difference of 0.046 [0.013, 0.079]. With a tenth of the
+patches the drop was 0.75 against 0.77, a difference of 0.014 [-0.001, 0.030]. So the maps also
+matter for the patient's decision, while no small region decides it. The maps show what the model responds to, and what the highlighted tissue is
 remains for a pathologist to say. Patients of the training experiment were seen by the final model,
 so their maps explain that model and are not held-out results.
 
