@@ -154,7 +154,14 @@ def main():
                 ax[0, j].set_title(f'{d}, t = {t:+.1f}', fontsize=7)
             ax[0, 0].set_ylabel('tile', fontsize=7); ax[1, 0].set_ylabel('Grad-CAM', fontsize=7)
             fig.suptitle(f'{key}: score {score:+.2f}, {int(avg.sum())} averaged tiles', fontsize=8)
-            fig.tight_layout(pad=0.3); fig.savefig(os.path.join(out, f'{key}.png'), dpi=200); plt.close(fig)
+            fig.tight_layout(pad=0.3)
+            H = fig.get_figheight(); fig.subplots_adjust(bottom=0.85 / H)
+            cax = fig.add_axes([0.2, 0.45 / H, 0.6, 0.09 / H])
+            cb = fig.colorbar(plt.cm.ScalarMappable(cmap='viridis', norm=plt.Normalize(0, 1)), cax=cax,
+                              orientation='horizontal', ticks=[0, 0.5, 1])
+            cb.ax.tick_params(labelsize=6)
+            cb.set_label('Grad-CAM, scaled to the maximum of each tile (0 none, 1 strongest)', fontsize=7)
+            fig.savefig(os.path.join(out, f'{key}.png'), dpi=200); plt.close(fig)
             print(f'  {key}: score {score:+.3f}, {len(panels)} tiles explained', flush=True)
         if rows:
             with open(os.path.join(out, 'gradcam_tiles.csv'), 'w', newline='') as h:
