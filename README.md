@@ -274,7 +274,7 @@ and one RTX 2060 SUPER:
 
 | | |
 |---|---|
-| step 1 | about 3 minutes per slide, 4 slides at a time; 85 000 tiles from 8 slides took 22 minutes |
+| step 1 | about 3 minutes per slide, 4 slides at a time; 85 000 tiles from 8 slides took 22 minutes (measured before the pre-screen, which makes it 2 to 6 times faster) |
 | step 1, disk | 1.2 GB per slide on average, so budget 1 GB per slide and keep the tiles until step 3 is done |
 | step 2 | about 20 tiles per second, so a slide of 5000 tiles takes 4 minutes and one of 45 000 takes 40 |
 | step 4 | 20 minutes for five folds over 174 patients, on the CPU |
@@ -291,6 +291,14 @@ learns nothing (`common.is_tissue`): a tile is kept when at least 60 % of its pi
 enough (HSV saturation above 0.13) and dark enough (below 235), and when the tile as a whole is
 not flat (gray standard deviation above 6). On H&E that keeps the pink and purple squares and
 drops white glass, air bubbles and the pale halo at the edge of the section.
+
+Most of a slide is glass, and decoding it at full resolution used to be most of step 1's time. A
+coarse pre-screen now looks at the smallest pyramid level of the slide first, with a looser form of
+the same pixel rule and a safety margin, and only grid squares that may hold tissue are read at full
+resolution and tested as above. The pre-screen can only skip squares, never admit one. On five of our
+slides it kept exactly the same tiles as a full pass (1608 to 5193 per slide, not one missing or
+added), read 10 to 29 % of the grid squares and made step 1 2.3 to 5.6 times faster (17.5 against
+5.3 minutes for the five). `--no-prescreen` switches it off.
 
 The four constants are `TISSUE_FRAC`, `SAT_MIN`, `VAL_MAX` and `STD_MIN` at the top of
 `pipeline/common.py`. To see what they do to your own staining, run step 1 with
